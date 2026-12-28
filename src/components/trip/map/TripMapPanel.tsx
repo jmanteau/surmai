@@ -22,10 +22,12 @@ import { entryLink } from '@src/components/trip/map/tripMapData.ts';
 import { kindLabel, missingLabel } from '@src/components/trip/map/tripMapLabels.ts';
 import { ENTRY_COLORS, iconForEntry } from '@src/components/trip/map/tripMarkerIcons.ts';
 import { monthDayFormat } from '@src/lib/dateLanguage.ts';
-import { formatDateTime } from '@src/lib/time.ts';
+import { fromStored } from '@src/lib/localTime.ts';
+import { formatDateTime, formatTime } from '@src/lib/time.ts';
 
 import type { ExplorerState } from '@src/components/trip/activities/explorer/useExplorerState.ts';
 import type { TripMapEntry, TripMapMarker, UnplacedEntry } from '@src/components/trip/map/tripMapData.ts';
+import type { DayMarker, TripMapDay, TripMapDayPlan } from '@src/components/trip/map/tripMapDays.ts';
 import type { RouteItem, TripStop } from '@src/components/trip/map/tripStops.ts';
 import type { ExplorePlace } from '@src/lib/api';
 import type { ReactNode } from 'react';
@@ -44,6 +46,12 @@ const EntryIcon = ({ entry, muted }: { entry: TripMapEntry; muted?: boolean }) =
     </span>
   );
 };
+
+const OrderBadge = ({ order, color }: { order: number; color: string }) => (
+  <span className={classes.orderBadge} style={{ background: color }} aria-hidden>
+    {order}
+  </span>
+);
 
 const Row = ({ icon, name, children }: { icon: ReactNode; name: ReactNode; children?: ReactNode }) => (
   <>
@@ -171,14 +179,112 @@ const WholeTrip = ({
   );
 };
 
+/** What is planned on one selected day, in visit order. */
+const DayPlan = ({
+  day,
+  multiDay,
+  picked,
+  onPick,
+}: {
+  day: TripMapDay;
+  multiDay: boolean;
+  picked?: string;
+  onPick: (entry: TripMapMarker) => void;
+}) => {
+  const { t } = useTranslation();
+  const { user } = useCurrentUser();
+  const formattedDate = dayjs(day.date).format(`ddd, ${monthDayFormat()}`);
+  const title =
+    day.dayNumber !== undefined
+      ? `${t('trip_day_n', 'Day {{day}}', { day: day.dayNumber })} · ${formattedDate}`
+      : formattedDate;
+
+  const entryMeta = (item: DayMarker) => {
+    const { marker } = item;
+    const kind = kindLabel(t, marker);
+    if (item.midStay) {
+      return `${kind} · ${t('trip_map_staying', 'Staying')}`;
+    }
+    const startWall = fromStored(marker.startTime);
+    const endWall = fromStored(marker.endTime);
+    let time: string | undefined;
+    if (marker.entryType === 'lodging') {
+      const startDay = startWall?.slice(0, 10);
+      time =
+        item.date === startDay && marker.startTime
+          ? formatTime(marker.startTime, user)
+          : marker.endTime
+            ? formatTime(marker.endTime, user)
+            : undefined;
+    } else if (marker.role === 'destination') {
+      const target = marker.endTime || marker.startTime;
+      time = target ? formatTime(target, user) : undefined;
+    } else if (marker.entryType === 'transportation' && marker.role === 'place') {
+      const startDay = startWall?.slice(0, 10);
+      time =
+        item.date === startDay && marker.startTime
+          ? formatTime(marker.startTime, user)
+          : marker.endTime
+            ? formatTime(marker.endTime, user)
+            : undefined;
+    } else if (marker.startTime) {
+      time = formatTime(marker.startTime, user);
+    } else if (endWall) {
+      time = formatTime(endWall, user);
+    }
+    return [time, kind].filter(Boolean).join(' · ');
+  };
+
+  return (
+    <section>
+      <h3 className={classes.heading}>
+        <span className={classes.dayHeading}>
+          {multiDay && <span className={classes.dayDot} style={{ background: day.color }} aria-hidden />}
+          <span>{title}</span>
+          <span className={classes.count}>{day.markers.length}</span>
+        </span>
+      </h3>
+      {day.markers.length === 0 ? (
+        <Text size="sm" c="dimmed">
+          {t('trip_map_day_empty', 'Nothing on the map for this day.')}
+        </Text>
+      ) : (
+        <ul className={classes.rows} data-testid="trip-map-day-plan">
+          {day.markers.map((item) => (
+            <li key={item.marker.key} className={classes.row}>
+              <UnstyledButton
+                className={classes.rowButton}
+                aria-pressed={picked === item.marker.key}
+                onClick={() => onPick(item.marker)}
+              >
+                <Row
+                  icon={<OrderBadge order={item.order} color={item.color || ENTRY_COLORS[item.marker.entryType]} />}
+                  name={item.marker.name}
+                >
+                  <span>{entryMeta(item)}</span>
+                  {item.marker.placeName && item.marker.placeName !== item.marker.name && (
+                    <span>{item.marker.placeName}</span>
+                  )}
+                </Row>
+              </UnstyledButton>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+};
+
 /** What is planned at a destination. */
 const PlannedHere = ({
   stop,
+  dayPlan,
   picked,
   startOpen,
   onPick,
 }: {
   stop: TripStop;
+  dayPlan: TripMapDayPlan;
   picked?: string;
   startOpen: boolean;
   onPick: (entry: TripMapMarker) => void;
@@ -209,22 +315,41 @@ const PlannedHere = ({
       </h3>
       {open && (
         <ul className={classes.rows} data-testid="trip-map-planned">
-          {stop.entries.map((entry) => (
-            <li key={entry.key} className={classes.row}>
-              <UnstyledButton
-                className={classes.rowButton}
-                aria-pressed={picked === entry.key}
-                onClick={() => onPick(entry)}
-              >
-                <Row icon={<EntryIcon entry={entry} />} name={entry.name}>
-                  {entry.startTime &&
-                    (entry.entryType === 'lodging'
-                      ? days(entry.startTime, entry.endTime)
-                      : formatDateTime(entry.startTime, user))}
-                </Row>
-              </UnstyledButton>
-            </li>
-          ))}
+          {stop.entries.map((entry) => {
+            const dayInfo = dayPlan.byMarkerKey.get(entry.key);
+            const when =
+              entry.startTime &&
+              (entry.entryType === 'lodging'
+                ? days(entry.startTime, entry.endTime)
+                : formatDateTime(entry.startTime, user));
+            const dayPrefix =
+              dayPlan.multiDay && dayInfo?.dayNumber !== undefined
+                ? t('trip_day_n', 'Day {{day}}', { day: dayInfo.dayNumber })
+                : undefined;
+            const meta = [dayPrefix, when].filter(Boolean).join(' · ');
+            return (
+              <li key={entry.key} className={classes.row}>
+                <UnstyledButton
+                  className={classes.rowButton}
+                  aria-pressed={picked === entry.key}
+                  onClick={() => onPick(entry)}
+                >
+                  <Row
+                    icon={
+                      dayInfo ? (
+                        <OrderBadge order={dayInfo.order} color={dayInfo.color || ENTRY_COLORS[entry.entryType]} />
+                      ) : (
+                        <EntryIcon entry={entry} />
+                      )
+                    }
+                    name={entry.name}
+                  >
+                    {meta || undefined}
+                  </Row>
+                </UnstyledButton>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
@@ -239,17 +364,23 @@ export const TripMapPanel = ({
   tripId,
   stops,
   route,
+  dayPlan,
+  selectedDay,
   unplaced,
   empty,
   open,
   explorer,
   pickedEntry,
   onOpen,
+  onSelectDay,
   onPickEntry,
 }: {
   tripId: string;
   stops: TripStop[];
   route: RouteItem[];
+  dayPlan: TripMapDayPlan;
+  /** The day selected to filter pins, or none for all days */
+  selectedDay?: TripMapDay;
   unplaced: UnplacedEntry[];
   /** Nothing is booked or planned yet */
   empty: boolean;
@@ -259,6 +390,7 @@ export const TripMapPanel = ({
   explorer?: ExplorerState;
   pickedEntry?: string;
   onOpen: (stop?: TripStop) => void;
+  onSelectDay: (date?: string) => void;
   onPickEntry: (entry: Pick<TripMapMarker, 'key'>) => void;
 }) => {
   const { t } = useTranslation();
@@ -267,6 +399,7 @@ export const TripMapPanel = ({
   const panel = useRef<HTMLDivElement>(null);
   const sheet = useBottomSheet(panel);
   const chips = useRef<HTMLDivElement>(null);
+  const dayChips = useRef<HTMLDivElement>(null);
 
   // The chip of the open destination may be far along the row
   const openNumber = open?.number;
@@ -276,6 +409,14 @@ export const TripMapPanel = ({
       showInList(chip);
     }
   }, [openNumber]);
+
+  const selectedDate = selectedDay?.date;
+  useEffect(() => {
+    const chip = dayChips.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (chip) {
+      showInList(chip);
+    }
+  }, [selectedDate]);
 
   // The map has to show for something to be seen on it
   const showMap = () => {
@@ -362,14 +503,82 @@ export const TripMapPanel = ({
             </ActionIcon>
           )}
         </div>
+        {!empty && dayPlan.days.length > 0 && (
+          <div
+            ref={dayChips}
+            className={classes.dayChips}
+            data-list
+            data-testid="trip-map-days"
+            role="group"
+            aria-label={t('trip_map_days', 'Filter by day')}
+          >
+            <UnstyledButton
+              className={classes.dayChip}
+              aria-pressed={!selectedDay}
+              onClick={() => onSelectDay(undefined)}
+            >
+              {t('trip_map_all_days', 'All days')}
+            </UnstyledButton>
+            {dayPlan.days.map((day) => {
+              const active = selectedDay?.date === day.date;
+              const shortDate = dayjs(day.date).format(monthDayFormat());
+              const dayLabel =
+                day.dayNumber !== undefined
+                  ? `${t('trip_day_n', 'Day {{day}}', { day: day.dayNumber })} · ${shortDate}`
+                  : shortDate;
+              return (
+                <UnstyledButton
+                  key={day.date}
+                  className={classes.dayChip}
+                  aria-pressed={active}
+                  data-empty={day.markers.length === 0 || undefined}
+                  style={
+                    active && dayPlan.multiDay
+                      ? {
+                          borderColor: day.color,
+                          background: `color-mix(in srgb, ${day.color} 14%, transparent)`,
+                        }
+                      : undefined
+                  }
+                  onClick={() => onSelectDay(active ? undefined : day.date)}
+                >
+                  {dayPlan.multiDay && (
+                    <span className={classes.dayDot} style={{ background: day.color }} aria-hidden />
+                  )}
+                  <span>{dayLabel}</span>
+                  {day.markers.length > 0 && <span className={classes.dayCount}>{day.markers.length}</span>}
+                </UnstyledButton>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Each part starts at its top */}
-      <div key={openNumber ?? 'trip'} className={classes.body} data-list>
-        {open ? (
+      <div key={selectedDate ? `day-${selectedDate}` : (openNumber ?? 'trip')} className={classes.body} data-list>
+        {selectedDay ? (
+          <>
+            <DayPlan
+              day={selectedDay}
+              multiDay={dayPlan.multiDay}
+              picked={pickedEntry}
+              onPick={(entry) => {
+                showMap();
+                onPickEntry(entry);
+              }}
+            />
+            {open && explorer && (
+              <section>
+                <h3 className={classes.heading}>{t('plan_things_to_do', 'Things to do')}</h3>
+                <ThingsToDo state={explorer} onSelect={pickPlace} />
+              </section>
+            )}
+          </>
+        ) : open ? (
           <>
             <PlannedHere
               stop={open}
+              dayPlan={dayPlan}
               picked={pickedEntry}
               // On a phone there is room for one of the two
               startOpen={!isMobile || !explorer}

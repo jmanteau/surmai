@@ -77,4 +77,17 @@ describe('trip marker icons', () => {
     const destination = markerIconFor({ entryType: 'transportation', kind: 'flight', name: 'A', role: 'destination' });
     expect(origin.options.html).not.toEqual(destination.options.html);
   });
+
+  it('shows the visit order number and day color when given', () => {
+    const icon = markerIconFor(
+      { entryType: 'activity', kind: 'activity', name: 'Louvre Museum', role: 'place' },
+      { order: 2, color: '#e8590c' }
+    );
+    const html = String(icon.options.html);
+    expect(html).toContain('data-order="2"');
+    expect(html).toContain('aria-label="2. Louvre Museum"');
+    expect(html).toContain('background: #e8590c');
+    expect(html).toContain('>2<');
+    expect(html).not.toContain('<svg');
+  });
 });

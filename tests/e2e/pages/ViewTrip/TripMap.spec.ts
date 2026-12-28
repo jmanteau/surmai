@@ -193,4 +193,86 @@ test.describe('Trip map', () => {
     await button.click();
     await expect(page.getByText('Browsers only share it with sites opened over HTTPS.')).toBeVisible();
   });
+
+  test('filters pins by day, numbers them in visit order, and colors them by day', async ({
+    page,
+    user,
+    createTrip,
+    signIn,
+    api,
+  }) => {
+    const trip = await createTrip({
+      name: 'Paris by day',
+      startDate: isoDay(1),
+      endDate: isoDay(3),
+      destinations: [{ id: 'pl-paris', name: 'Paris', latitude: '48.8566', longitude: '2.3522' }],
+    });
+
+    const localDay = (offset: number) => {
+      const d = new Date();
+      d.setDate(d.getDate() + offset);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+    const day1Date = localDay(1);
+    const day2Date = localDay(2);
+
+    await api.createRecord('activities', {
+      trip: trip.id,
+      name: 'Eiffel Tower',
+      address: 'Champ de Mars',
+      startDate: `${day1Date} 15:00:00.000Z`,
+      metadata: { place: { id: 'pl-eiffel', name: 'Eiffel Tower', latitude: '48.8584', longitude: '2.2945' } },
+    });
+    await api.createRecord('activities', {
+      trip: trip.id,
+      name: 'Louvre Museum',
+      address: 'Rue de Rivoli',
+      startDate: `${day1Date} 09:30:00.000Z`,
+      metadata: { place: { id: 'pl-louvre', name: 'Louvre Museum', latitude: '48.8606', longitude: '2.3376' } },
+    });
+    await api.createRecord('activities', {
+      trip: trip.id,
+      name: 'Sacre Coeur',
+      address: 'Montmartre',
+      startDate: `${day2Date} 10:00:00.000Z`,
+      metadata: { place: { id: 'pl-sacre', name: 'Sacre Coeur', latitude: '48.8867', longitude: '2.3431' } },
+    });
+
+    await signIn(page, user);
+    await page.goto(`/trips/${trip.id}#map`);
+
+    const map = page.getByTestId('trip-map');
+    const days = page.getByTestId('trip-map-days');
+    await expect(days.getByRole('button', { name: 'All days' })).toHaveAttribute('aria-pressed', 'true');
+    // All 3 activities are visible across the 2 days, with distinct day colors and visit-order numbers
+    await expect(map.locator('.surmai-map-marker-activity')).toHaveCount(3);
+    const louvrePin = map.locator('.surmai-map-marker-activity [aria-label="1. Louvre Museum"]');
+    const eiffelPin = map.locator('.surmai-map-marker-activity [aria-label="2. Eiffel Tower"]');
+    const sacrePin = map.locator('.surmai-map-marker-activity [aria-label="1. Sacre Coeur"]');
+    await expect(louvrePin).toHaveAttribute('data-order', '1');
+    await expect(eiffelPin).toHaveAttribute('data-order', '2');
+    await expect(sacrePin).toHaveAttribute('data-order', '1');
+
+    const day1Color = await louvrePin.evaluate((el) => getComputedStyle(el).backgroundColor);
+    const day2Color = await sacrePin.evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(day1Color).not.toBe(day2Color);
+
+    // Select Day 1: only Day 1's pins appear, ordered in visit order
+    await days.getByRole('button', { name: /Day 1/ }).click();
+    await expect(map.locator('.surmai-map-marker-activity')).toHaveCount(2);
+    const dayPlan = page.getByTestId('trip-map-day-plan').getByRole('listitem');
+    await expect(dayPlan).toHaveCount(2);
+    await expect(dayPlan.nth(0)).toContainText('Louvre Museum');
+    await expect(dayPlan.nth(1)).toContainText('Eiffel Tower');
+
+    // Select Day 2: only Day 2's pin appears
+    await days.getByRole('button', { name: /Day 2/ }).click();
+    await expect(map.locator('.surmai-map-marker-activity')).toHaveCount(1);
+    await expect(sacrePin).toBeVisible();
+    await expect(page.getByTestId('trip-map-day-plan').getByRole('listitem')).toHaveCount(1);
+
+    // Return to All days
+    await days.getByRole('button', { name: 'All days' }).click();
+    await expect(map.locator('.surmai-map-marker-activity')).toHaveCount(3);
+  });
 });

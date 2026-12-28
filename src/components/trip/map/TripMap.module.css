@@ -166,6 +166,82 @@
   }
 }
 
+/* Filter chips by trip day */
+.dayChips {
+  display: flex;
+  gap: 6px;
+  padding: 6px 12px 10px;
+  border-top: 1px solid var(--surmai-border);
+  overflow-x: auto;
+  scrollbar-width: none;
+  touch-action: pan-x;
+
+  @media (max-width: $mantine-breakpoint-sm) {
+    padding: 6px 12px 8px;
+  }
+}
+
+.dayChip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--surmai-border);
+  border-radius: 999px;
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  white-space: nowrap;
+
+  &:hover {
+    background: var(--surmai-hover);
+  }
+
+  &[data-empty] {
+    opacity: 0.6;
+  }
+
+  &[aria-pressed='true'] {
+    opacity: 1;
+    background: var(--surmai-tint);
+    color: var(--surmai-tint-text);
+    border-color: color-mix(in srgb, var(--mantine-primary-color-filled) 55%, transparent);
+  }
+}
+
+.dayDot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.dayCount {
+  color: var(--mantine-color-dimmed);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.dayHeading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Numbered pin badge in the list, matching the pin color and visit order on the map */
+.orderBadge {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: white;
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+
 /* The same number the destination has on the map */
 .chipNumber,
 .number {

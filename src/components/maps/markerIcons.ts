@@ -9,8 +9,8 @@ const cache = new Map<string, L.DivIcon>();
 const escaped = (title: string) => title.replace(/[<>&"]/g, '');
 
 /**
- * A round map pin with a white icon on a colored background. The class names
- * say what the pin stands for, so pins can be styled and found by type.
+ * A round map pin with a white icon or short label on a colored background.
+ * The class names say what the pin stands for, so pins can be styled and found by type.
  */
 export const buildMarkerIcon = ({
   key,
@@ -18,6 +18,7 @@ export const buildMarkerIcon = ({
   color,
   className,
   title,
+  label,
   size = 30,
 }: {
   key: string;
@@ -25,20 +26,32 @@ export const buildMarkerIcon = ({
   color: string;
   className: string;
   title?: string;
+  /** Short text shown inside the pin instead of the icon, such as a visit order number */
+  label?: string;
   /** In pixels; the pin's point stays where it is */
   size?: number;
 }): L.DivIcon => {
-  const cacheKey = `${key}|${color}|${className}|${title || ''}|${size}`;
+  const cacheKey = `${key}|${color}|${className}|${title || ''}|${label || ''}|${size}`;
   const cached = cache.get(cacheKey);
   if (cached) {
     return cached;
   }
 
-  const svg = renderToStaticMarkup(createElement(icon, { size: Math.round(size * 0.53), color: 'white', stroke: 2 }));
-  const label = title ? ` aria-label="${escaped(title)}"` : '';
+  const safeLabel = label ? escaped(label) : undefined;
+  const content = safeLabel
+    ? `<span class="surmai-map-pin-number" style="
+        color: white;
+        font-size: ${safeLabel.length > 2 ? 11 : 13}px;
+        font-weight: 700;
+        line-height: 1;
+      ">${safeLabel}</span>`
+    : renderToStaticMarkup(createElement(icon, { size: Math.round(size * 0.53), color: 'white', stroke: 2 }));
+  const accessible = safeLabel && title ? `${safeLabel}. ${escaped(title)}` : title ? escaped(title) : safeLabel;
+  const ariaLabel = accessible ? ` aria-label="${accessible}"` : '';
+  const dataOrder = safeLabel ? ` data-order="${safeLabel}"` : '';
   const divIcon = L.divIcon({
     className: `surmai-map-marker ${className}`,
-    html: `<div role="img"${label} style="
+    html: `<div role="img"${ariaLabel}${dataOrder} style="
       background: ${color};
       width: ${size}px;
       height: ${size}px;
@@ -49,7 +62,7 @@ export const buildMarkerIcon = ({
       display: flex;
       align-items: center;
       justify-content: center;
-    "><div style="transform: rotate(45deg); display: flex;">${svg}</div></div>`,
+    "><div style="transform: rotate(45deg); display: flex; align-items: center; justify-content: center;">${content}</div></div>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size],
     popupAnchor: [0, 2 - size],
