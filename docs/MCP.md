@@ -14,9 +14,10 @@ The MCP server is **off** by default.
 
 1. Sign in as the administrator and open **Site Settings → MCP Server**.
 2. Turn on **Allow AI assistants to connect**.
-3. Optionally turn on **Allow assistants to make changes**. This adds tools that add expenses, notes, activities,
-   destinations and list entries to trips and tick list entries, for tokens whose users created them to allow changes. Without it,
-   assistants can only read. See "Shared trips and prompt injection" below before you turn it on.
+3. Optionally turn on **Allow assistants to make changes**. This adds tools that create, update and delete bookings,
+   activities, expenses, destinations, list entries, notes and attachments on trips you can edit, for tokens whose users
+   created them to allow changes. Without it, assistants can only read. See "Shared trips and prompt injection" below
+   before you turn it on.
 4. Choose **Longest a token can last**: 30 days, 90 days, 180 days, 1 year (the default) or no limit. A token stops
    working this long after it was created, whatever expiry its user picked, and a shorter limit also applies to tokens
    that already exist. Only with no limit can users create tokens that never expire.
@@ -119,28 +120,46 @@ curl https://surmai.example.com/api/surmai/mcp \
 
 ## Tools
 
-| Tool            | What it returns                                                                                                                               |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_trips`    | Your trips with dates, destinations, whether they are upcoming, ongoing or past, and your role. Filter by `when`, `query`.                    |
-| `get_trip`      | One trip: description, notes and lists, budget, traveller names, transportations, lodgings, activities, expense totals.                       |
-| `get_itinerary` | The trip day by day: departures, arrivals, check-ins, check-outs, nights, activities. Pass `date` for one day.                                |
-| `list_expenses` | Expenses with their converted cost, totals by currency and category, the total in the trip's currency, and what is left of the budget.        |
-| `search_trips`  | Whatever matches some words on any trip you can see: bookings, activities, expenses, list entries and notes. "hotel lisbon", a flight number. |
-| `check_trip`    | What is worth sorting out on a trip that is still ahead; see below.                                                                           |
+| Tool               | What it returns                                                                                                                               |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_trips`       | Your trips with dates, destinations, whether they are upcoming, ongoing or past, and your role. Filter by `when`, `query`.                    |
+| `get_trip`         | One trip: description, notes and lists, budget, traveller names, transportations, lodgings, activities, expense totals.                       |
+| `get_itinerary`    | The trip day by day: departures, arrivals, check-ins, check-outs, nights, activities. Pass `date` for one day.                                |
+| `list_expenses`    | Expenses with their converted cost, totals by currency and category, the total in the trip's currency, and what is left of the budget.        |
+| `list_attachments` | Files attached to a trip (tickets, boarding passes, receipts) with their id, filename, size, content type and linked bookings or expenses.    |
+| `search_trips`     | Whatever matches some words on any trip you can see: bookings, activities, expenses, list entries and notes. "hotel lisbon", a flight number. |
+| `check_trip`       | What is worth sorting out on a trip that is still ahead; see below.                                                                           |
 
 With **Allow assistants to make changes** on, there are also:
 
-| Tool                 | What it does                                                                                                                            |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `add_expense`        | Adds an expense to a trip you own or collaborate on.                                                                                    |
-| `add_trip_note`      | Appends plain text to a trip's notes, keeping what is there.                                                                            |
-| `add_list_items`     | Adds entries to a trip's to-do, packing or idea list. Entries already on the list are left out.                                         |
-| `check_list_item`    | Ticks or unticks a to-do or something to pack. If you are only a traveller on the trip, that works for your own entries, as in the app. |
-| `add_activity`       | Adds an activity on a day of the trip, with its cost as an expense if there is one. It can also plan an entry of the idea list.         |
-| `add_destination`    | Adds a destination (stop) to a trip, looking up coordinates and time zone in the places dataset, at the end or at a chosen position.    |
-| `remove_destination` | Removes a destination (stop) from a trip by name without affecting existing bookings or activities.                                     |
+| Tool                        | What it does                                                                                                                                             |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `add_expense`               | Adds an expense to a trip you own or collaborate on.                                                                                                     |
+| `update_expense`            | Updates an existing expense on a trip (patch semantics; pass `null` to clear optional fields).                                                           |
+| `delete_expense`            | Deletes an expense from a trip.                                                                                                                          |
+| `add_trip_note`             | Appends plain text to a trip's notes, keeping what is there.                                                                                             |
+| `set_trip_notes`            | Replaces a trip's notes with plain text, or replaces one matched section (`replaceSection`).                                                             |
+| `add_list_items`            | Adds entries to a trip's to-do, packing or idea list. Entries already on the list are left out.                                                          |
+| `update_list_item`          | Updates a to-do, packing or idea entry (name, due date, notes, quantity, traveller, link, done).                                                         |
+| `delete_list_item`          | Deletes an entry from a trip's to-do, packing or idea list.                                                                                              |
+| `check_list_item`           | Ticks or unticks a to-do or something to pack. If you are only a traveller on the trip, that works for your own entries, as in the app.                  |
+| `add_activity`              | Adds an activity on a day of the trip, with its cost as an expense if there is one. It can also plan an entry of the idea list.                          |
+| `update_activity`           | Updates an existing activity (times, destination, address, description, confirmation code, cost, attachments).                                           |
+| `delete_activity`           | Deletes an activity from a trip's itinerary.                                                                                                             |
+| `add_lodging`               | Adds a lodging (hotel, home, vacation rental or camp site) to a trip, with its cost as an expense when given.                                            |
+| `update_lodging`            | Updates an existing lodging (dates, address, confirmation code, notes, cost, attachments).                                                               |
+| `delete_lodging`            | Deletes a lodging from a trip.                                                                                                                           |
+| `add_transportation`        | Adds a flight, train, bus, boat, car, rental car, bike or parking booking, with its cost as an expense when given.                                       |
+| `update_transportation`     | Updates an existing transportation booking (times, time zones, carrier, flight number, confirmation code, seats, cost, attachments).                       |
+| `delete_transportation`     | Deletes a transportation booking from a trip.                                                                                                            |
+| `add_destination`           | Adds a destination (stop) to a trip, looking up coordinates and time zone in the places dataset, at the end or at a chosen position.                     |
+| `remove_destination`        | Removes a destination (stop) from a trip by name without affecting existing bookings or activities.                                                      |
+| `upload_attachment`         | Uploads a PDF, image or text file (up to 10 MB, base64) to a trip and optionally links it to a booking or expense (reusing identical SHA-256 duplicates). |
+| `create_attachment_upload`  | Creates a short-lived single-use signed HTTP `PUT` URL for uploading files up to 25 MB directly without base64 in tool context.                          |
+| `confirm_attachment_upload` | Confirms a completed signed `PUT` upload and optionally links it to a booking or expense.                                                                |
+| `delete_attachment`         | Deletes an attachment from a trip and unlinks it from bookings and expenses.                                                                             |
 
-None of them can edit or delete a booking, invite anyone or change who can see a trip.
+None of them can invite anyone, delete a trip or change who can see a trip.
 
 ### What `check_trip` looks for
 

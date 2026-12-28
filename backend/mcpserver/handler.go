@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -27,6 +28,33 @@ type Handler struct {
 	app       core.App
 	readOnly  http.Handler
 	readWrite http.Handler
+	uploads   *uploadStore
+}
+
+type baseURLContextKey struct{}
+
+func baseURLFromContext(ctx context.Context) string {
+	if v, ok := ctx.Value(baseURLContextKey{}).(string); ok {
+		return v
+	}
+	return ""
+}
+
+func requestBaseURL(r *http.Request) string {
+	if r == nil || r.Host == "" {
+		return ""
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	if proto := r.Header.Get("X-Forwarded-Proto"); proto != "" {
+		first := strings.ToLower(strings.TrimSpace(strings.Split(proto, ",")[0]))
+		if first == "https" || first == "http" {
+			scheme = first
+		}
+	}
+	return scheme + "://" + r.Host
 }
 
 // NewHandler builds the MCP servers for the app: one with the read-only tools,
@@ -36,13 +64,15 @@ func NewHandler(app core.App, version string) *Handler {
 		version = "dev"
 	}
 
+	h := &Handler{app: app, uploads: newUploadStore()}
+
 	build := func(withWrites bool) http.Handler {
 		server := mcp.NewServer(&mcp.Implementation{Name: "surmai", Title: "Surmai", Version: version}, &mcp.ServerOptions{
 			Instructions: instructions,
 		})
 		addReadTools(server, app)
 		if withWrites {
-			addWriteTools(server, app)
+			addWriteTools(server, app, h)
 		}
 
 		streamable := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{
@@ -64,7 +94,9 @@ func NewHandler(app core.App, version string) *Handler {
 		})(streamable)
 	}
 
-	return &Handler{app: app, readOnly: build(false), readWrite: build(true)}
+	h.readOnly = build(false)
+	h.readWrite = build(true)
+	return h
 }
 
 // Serve handles a request to the MCP endpoint.
@@ -74,11 +106,16 @@ func (h *Handler) Serve(e *core.RequestEvent) error {
 		return e.NotFoundError("The MCP server is turned off on this site. An administrator can turn it on in the site settings.", nil)
 	}
 
+	req := e.Request
+	if base := requestBaseURL(req); base != "" {
+		req = req.WithContext(context.WithValue(req.Context(), baseURLContextKey{}, base))
+	}
+
 	// write tools need both the admin's switch and a token allowed to write
-	if settings.WriteToolsEnabled && scopeOf(e.App, e.Request) == ScopeReadWrite {
-		h.readWrite.ServeHTTP(e.Response, e.Request)
+	if settings.WriteToolsEnabled && scopeOf(e.App, req) == ScopeReadWrite {
+		h.readWrite.ServeHTTP(e.Response, req)
 	} else {
-		h.readOnly.ServeHTTP(e.Response, e.Request)
+		h.readOnly.ServeHTTP(e.Response, req)
 	}
 	return nil
 }

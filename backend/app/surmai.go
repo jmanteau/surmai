@@ -124,6 +124,7 @@ func (surmai *SurmaiApp) RegisterRoutes(app core.App) {
 			se.Router.POST(mcpserver.Path, mcpHandler.Serve),
 			se.Router.GET(mcpserver.Path, mcpHandler.Serve),
 			se.Router.DELETE(mcpserver.Path, mcpHandler.Serve),
+			se.Router.PUT(mcpserver.UploadPathPrefix+"/{uploadId}", mcpHandler.ServeUpload),
 		} {
 			route.Unbind(apis.DefaultRejectUnknownTokenMiddlewareId)
 		}
