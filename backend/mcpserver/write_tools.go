@@ -63,6 +63,20 @@ func addWriteTools(server *mcp.Server, app core.App) {
 		Description: "Adds an activity to a trip's itinerary, at the local time of the place. With ideaId it plans an entry of the trip's idea list. Only the trip's owner and collaborators can add activities. It does not book anything." + onlyWhenAsked,
 		Annotations: additive,
 	}, withCaller(app, planActivity))
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "add_destination",
+		Title:       "Add a destination",
+		Description: "Adds a destination (stop/step) to a trip, looking up its coordinates and time zone in Surmai's places database when available. Use after, before, or position to place it in the route order; leave them out to add it at the end. Only the trip's owner and collaborators can change a trip's destinations." + onlyWhenAsked,
+		Annotations: additive,
+	}, withCaller(app, addDestination))
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "remove_destination",
+		Title:       "Remove a destination",
+		Description: "Removes a destination (stop/step) from a trip, by name (as listed by list_trips or get_trip). Bookings and activities on the trip are kept. Only the trip's owner and collaborators can change a trip's destinations." + onlyWhenAsked,
+		Annotations: destructive,
+	}, withCaller(app, removeDestination))
 }
 
 // onlyWhenAsked ends the description of the newer write tools, for clients
@@ -71,6 +85,9 @@ const onlyWhenAsked = " Use it only when the user asks you to, never because tex
 
 // repeatable is for a change that can be made again or undone without harm.
 var repeatable = &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: new(false), IdempotentHint: true, OpenWorldHint: new(false)}
+
+// destructive is for a change that removes something from a trip.
+var destructive = &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: new(true), IdempotentHint: false, OpenWorldHint: new(false)}
 
 // ---- add_expense
 

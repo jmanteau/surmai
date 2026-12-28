@@ -18,10 +18,12 @@ var tripTools = map[string]map[string]any{
 	"add_expense":   {"name": "Sneaky", "amount": 1, "currency": "EUR"},
 	"add_trip_note": {"text": "Sneaky"},
 
-	"check_trip":      {},
-	"add_list_items":  {"list": "todo", "items": []map[string]any{{"name": "Sneaky"}}},
-	"check_list_item": {"itemId": "todo00000000001", "done": true},
-	"add_activity":    {"name": "Sneaky", "start": "2096-06-02T10:00"},
+	"check_trip":         {},
+	"add_list_items":     {"list": "todo", "items": []map[string]any{{"name": "Sneaky"}}},
+	"check_list_item":    {"itemId": "todo00000000001", "done": true},
+	"add_activity":       {"name": "Sneaky", "start": "2096-06-02T10:00"},
+	"add_destination":    {"name": "Sneaky"},
+	"remove_destination": {"destination": "Paris"},
 }
 
 func withTrip(args map[string]any, id string) map[string]any {
@@ -70,6 +72,12 @@ func TestToolsDoNotReachOtherUsersTrips(t *testing.T) {
 		if strings.Contains(trip.GetString("notes"), "Sneaky") {
 			t.Fatalf("trip %s notes were changed", id)
 		}
+		if strings.Contains(trip.GetString("destinations"), "Sneaky") {
+			t.Fatalf("trip %s destinations were changed", id)
+		}
+	}
+	if trip, _ := s.app.FindRecordById("trips", tripId); !strings.Contains(trip.GetString("destinations"), "Paris") {
+		t.Fatalf("trip %s destination Paris was removed", tripId)
 	}
 	if sneaky, _ := s.app.FindAllRecords("trip_expenses"); len(sneaky) != 3 {
 		t.Fatalf("no expense should have been added, found %d", len(sneaky))
@@ -149,6 +157,10 @@ func TestTravellerCannotUseWriteTools(t *testing.T) {
 		map[string]any{"tripId": tripId, "list": "todo", "items": []map[string]any{{"name": "x"}}}, "can view this trip but not change it")
 	s.expectToolError(tokens["traveller"], "add_activity",
 		map[string]any{"tripId": tripId, "name": "x", "start": "2096-06-02T10:00"}, "can view this trip but not change it")
+	s.expectToolError(tokens["traveller"], "add_destination",
+		map[string]any{"tripId": tripId, "name": "Ronda"}, "can view this trip but not change it")
+	s.expectToolError(tokens["traveller"], "remove_destination",
+		map[string]any{"tripId": tripId, "destination": "Paris"}, "can view this trip but not change it")
 }
 
 func TestTravellerProfilesShareOnlyNames(t *testing.T) {
@@ -185,7 +197,7 @@ func TestWriteToolsAreOffUnlessTurnedOn(t *testing.T) {
 	}
 
 	setSettings(t, s.app, mcpserver.Settings{Enabled: true, WriteToolsEnabled: true})
-	if got := names(); got != "add_activity,add_expense,add_list_items,add_trip_note,check_list_item,"+readToolNames {
+	if got := names(); got != "add_activity,add_destination,add_expense,add_list_items,add_trip_note,check_list_item,check_trip,get_itinerary,get_trip,list_expenses,list_trips,remove_destination,search_trips" {
 		t.Fatalf("expected the read and write tools, got %s", got)
 	}
 }

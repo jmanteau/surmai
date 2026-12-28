@@ -14,8 +14,8 @@ The MCP server is **off** by default.
 
 1. Sign in as the administrator and open **Site Settings → MCP Server**.
 2. Turn on **Allow AI assistants to connect**.
-3. Optionally turn on **Allow assistants to make changes**. This adds tools that add expenses, notes, activities and
-   list entries to trips and tick list entries, for tokens whose users created them to allow changes. Without it,
+3. Optionally turn on **Allow assistants to make changes**. This adds tools that add expenses, notes, activities,
+   destinations and list entries to trips and tick list entries, for tokens whose users created them to allow changes. Without it,
    assistants can only read. See "Shared trips and prompt injection" below before you turn it on.
 4. Choose **Longest a token can last**: 30 days, 90 days, 180 days, 1 year (the default) or no limit. A token stops
    working this long after it was created, whatever expiry its user picked, and a shorter limit also applies to tokens
@@ -130,13 +130,15 @@ curl https://surmai.example.com/api/surmai/mcp \
 
 With **Allow assistants to make changes** on, there are also:
 
-| Tool              | What it does                                                                                                                            |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `add_expense`     | Adds an expense to a trip you own or collaborate on.                                                                                    |
-| `add_trip_note`   | Appends plain text to a trip's notes, keeping what is there.                                                                            |
-| `add_list_items`  | Adds entries to a trip's to-do, packing or idea list. Entries already on the list are left out.                                         |
-| `check_list_item` | Ticks or unticks a to-do or something to pack. If you are only a traveller on the trip, that works for your own entries, as in the app. |
-| `add_activity`    | Adds an activity on a day of the trip, with its cost as an expense if there is one. It can also plan an entry of the idea list.         |
+| Tool                 | What it does                                                                                                                            |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `add_expense`        | Adds an expense to a trip you own or collaborate on.                                                                                    |
+| `add_trip_note`      | Appends plain text to a trip's notes, keeping what is there.                                                                            |
+| `add_list_items`     | Adds entries to a trip's to-do, packing or idea list. Entries already on the list are left out.                                         |
+| `check_list_item`    | Ticks or unticks a to-do or something to pack. If you are only a traveller on the trip, that works for your own entries, as in the app. |
+| `add_activity`       | Adds an activity on a day of the trip, with its cost as an expense if there is one. It can also plan an entry of the idea list.         |
+| `add_destination`    | Adds a destination (stop) to a trip, looking up coordinates and time zone in the places dataset, at the end or at a chosen position.    |
+| `remove_destination` | Removes a destination (stop) from a trip by name without affecting existing bookings or activities.                                     |
 
 None of them can edit or delete a booking, invite anyone or change who can see a trip.
 
