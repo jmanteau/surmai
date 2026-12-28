@@ -8,22 +8,47 @@ import (
 	"testing"
 )
 
-const readToolNames = "check_trip,get_itinerary,get_trip,list_expenses,list_trips,search_trips"
+const readToolNames = "check_trip,get_itinerary,get_trip,list_attachments,list_expenses,list_trips,search_trips"
 
 // tripTools are the tools that take a trip id, with the arguments to call them with.
 var tripTools = map[string]map[string]any{
-	"get_trip":      {},
-	"get_itinerary": {},
-	"list_expenses": {},
-	"add_expense":   {"name": "Sneaky", "amount": 1, "currency": "EUR"},
-	"add_trip_note": {"text": "Sneaky"},
+	"get_trip":         {},
+	"get_itinerary":    {},
+	"list_expenses":    {},
+	"list_attachments": {},
+	"check_trip":       {},
 
-	"check_trip":         {},
-	"add_list_items":     {"list": "todo", "items": []map[string]any{{"name": "Sneaky"}}},
-	"check_list_item":    {"itemId": "todo00000000001", "done": true},
-	"add_activity":       {"name": "Sneaky", "start": "2096-06-02T10:00"},
+	"add_expense":    {"name": "Sneaky", "amount": 1, "currency": "EUR"},
+	"update_expense": {"expenseId": expenseId, "name": "Sneaky"},
+	"delete_expense": {"expenseId": expenseId},
+
+	"add_trip_note":  {"text": "Sneaky"},
+	"set_trip_notes": {"text": "Sneaky"},
+
+	"add_list_items":   {"list": "todo", "items": []map[string]any{{"name": "Sneaky"}}},
+	"update_list_item": {"list": "todo", "itemId": "todo00000000001", "name": "Sneaky"},
+	"delete_list_item": {"list": "todo", "itemId": "todo00000000001"},
+	"check_list_item":  {"itemId": "todo00000000001", "done": true},
+
+	"add_activity":    {"name": "Sneaky", "start": "2096-06-02T10:00"},
+	"update_activity": {"activityId": activityId, "name": "Sneaky"},
+	"delete_activity": {"activityId": activityId},
+
+	"add_lodging":    {"name": "Sneaky Hotel", "address": "1 Main St", "checkIn": "2096-06-01T15:00", "checkOut": "2096-06-02T11:00"},
+	"update_lodging": {"lodgingId": lodgingId, "name": "Sneaky"},
+	"delete_lodging": {"lodgingId": lodgingId},
+
+	"add_transportation":    {"type": "train", "origin": "Paris", "destination": "Lyon", "departure": "2096-06-02T09:00", "arrival": "2096-06-02T11:00"},
+	"update_transportation": {"transportationId": transportId, "notes": "Sneaky"},
+	"delete_transportation": {"transportationId": transportId},
+
 	"add_destination":    {"name": "Sneaky"},
 	"remove_destination": {"destination": "Paris"},
+
+	"upload_attachment":         {"filename": "sneaky.txt", "contentType": "text/plain", "dataBase64": "U25lYWt5"},
+	"create_attachment_upload":  {"filename": "sneaky.txt", "contentType": "text/plain"},
+	"confirm_attachment_upload": {"uploadId": "doesnotexist"},
+	"delete_attachment":         {"attachmentId": "att000000000001"},
 }
 
 func withTrip(args map[string]any, id string) map[string]any {
@@ -148,19 +173,37 @@ func TestReadersSeeTheTripWithTheirRole(t *testing.T) {
 func TestTravellerCannotUseWriteTools(t *testing.T) {
 	s := newServer(t)
 	setSettings(t, s.app, mcpserver.Settings{Enabled: true, WriteToolsEnabled: true})
+	addLists(t, s)
 
-	s.expectToolError(tokens["traveller"], "add_expense",
-		map[string]any{"tripId": tripId, "name": "Taxi", "amount": 20, "currency": "EUR"}, "can view this trip but not change it")
-	s.expectToolError(tokens["traveller"], "add_trip_note",
-		map[string]any{"tripId": tripId, "text": "Hello"}, "can view this trip but not change it")
-	s.expectToolError(tokens["traveller"], "add_list_items",
-		map[string]any{"tripId": tripId, "list": "todo", "items": []map[string]any{{"name": "x"}}}, "can view this trip but not change it")
-	s.expectToolError(tokens["traveller"], "add_activity",
-		map[string]any{"tripId": tripId, "name": "x", "start": "2096-06-02T10:00"}, "can view this trip but not change it")
-	s.expectToolError(tokens["traveller"], "add_destination",
-		map[string]any{"tripId": tripId, "name": "Ronda"}, "can view this trip but not change it")
-	s.expectToolError(tokens["traveller"], "remove_destination",
-		map[string]any{"tripId": tripId, "destination": "Paris"}, "can view this trip but not change it")
+	for tool, args := range map[string]map[string]any{
+		"add_expense":               {"name": "Taxi", "amount": 20, "currency": "EUR"},
+		"update_expense":            {"expenseId": expenseId, "name": "Hacked"},
+		"delete_expense":            {"expenseId": expenseId},
+		"add_trip_note":             {"text": "Hello"},
+		"set_trip_notes":            {"text": "Replaced"},
+		"add_list_items":            {"list": "todo", "items": []map[string]any{{"name": "x"}}},
+		"update_list_item":          {"list": "todo", "itemId": todoId, "name": "Hacked"},
+		"delete_list_item":          {"list": "todo", "itemId": todoId},
+		"add_activity":              {"name": "x", "start": "2096-06-02T10:00"},
+		"update_activity":           {"activityId": activityId, "name": "Hacked"},
+		"delete_activity":           {"activityId": activityId},
+		"add_lodging":               {"name": "Hotel", "address": "1 St", "checkIn": "2096-06-01T15:00", "checkOut": "2096-06-02T11:00"},
+		"update_lodging":            {"lodgingId": lodgingId, "name": "Hacked"},
+		"delete_lodging":            {"lodgingId": lodgingId},
+		"add_transportation":        {"type": "train", "origin": "Paris", "destination": "Lyon", "departure": "2096-06-02T09:00", "arrival": "2096-06-02T11:00"},
+		"update_transportation":     {"transportationId": transportId, "notes": "Hacked"},
+		"delete_transportation":     {"transportationId": transportId},
+		"add_destination":           {"name": "Ronda"},
+		"remove_destination":        {"destination": "Paris"},
+		"upload_attachment":         {"filename": "note.txt", "contentType": "text/plain", "dataBase64": "SGVsbG8="},
+		"create_attachment_upload":  {"filename": "note.txt", "contentType": "text/plain"},
+		"confirm_attachment_upload": {"uploadId": "abc"},
+		"delete_attachment":         {"attachmentId": "att000000000001"},
+	} {
+		t.Run(tool, func(t *testing.T) {
+			s.expectToolError(tokens["traveller"], tool, withTrip(args, tripId), "can view this trip but not change it")
+		})
+	}
 }
 
 func TestTravellerProfilesShareOnlyNames(t *testing.T) {
@@ -197,8 +240,41 @@ func TestWriteToolsAreOffUnlessTurnedOn(t *testing.T) {
 	}
 
 	setSettings(t, s.app, mcpserver.Settings{Enabled: true, WriteToolsEnabled: true})
-	if got := names(); got != "add_activity,add_destination,add_expense,add_list_items,add_trip_note,check_list_item,check_trip,get_itinerary,get_trip,list_expenses,list_trips,remove_destination,search_trips" {
-		t.Fatalf("expected the read and write tools, got %s", got)
+	wantAll := strings.Join([]string{
+		"add_activity",
+		"add_destination",
+		"add_expense",
+		"add_list_items",
+		"add_lodging",
+		"add_transportation",
+		"add_trip_note",
+		"check_list_item",
+		"check_trip",
+		"confirm_attachment_upload",
+		"create_attachment_upload",
+		"delete_activity",
+		"delete_attachment",
+		"delete_expense",
+		"delete_list_item",
+		"delete_lodging",
+		"delete_transportation",
+		"get_itinerary",
+		"get_trip",
+		"list_attachments",
+		"list_expenses",
+		"list_trips",
+		"remove_destination",
+		"search_trips",
+		"set_trip_notes",
+		"update_activity",
+		"update_expense",
+		"update_list_item",
+		"update_lodging",
+		"update_transportation",
+		"upload_attachment",
+	}, ",")
+	if got := names(); got != wantAll {
+		t.Fatalf("expected the read and write tools:\nwant: %s\ngot:  %s", wantAll, got)
 	}
 }
 

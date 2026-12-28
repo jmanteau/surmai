@@ -63,7 +63,16 @@ func TestDroppingTheExplorerTablesCanBeReverted(t *testing.T) {
 			t.Fatalf("reverted %v, error %v, want %s", reverted, err, name)
 		}
 	}
-	down("1799000000_drop_explorer_tables.go")
+	// Step back through any migrations added after 1799000000_drop_explorer_tables.go.
+	for {
+		revertedOne, err := runner.Down(1)
+		if err != nil || len(revertedOne) != 1 {
+			t.Fatalf("could not revert to 1799000000_drop_explorer_tables.go: %v, error %v", revertedOne, err)
+		}
+		if revertedOne[0] == "1799000000_drop_explorer_tables.go" {
+			break
+		}
+	}
 	reverted := explorerTables(t, app)
 
 	// The migrations before it can be reverted then, and make the same tables

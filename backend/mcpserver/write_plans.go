@@ -275,9 +275,10 @@ type AddActivityInput struct {
 	Description      string  `json:"description,omitempty" jsonschema:"plain text"`
 	ConfirmationCode string  `json:"confirmationCode,omitempty"`
 	Link             string  `json:"link,omitempty" jsonschema:"a web address"`
-	Amount           float64 `json:"amount,omitempty" jsonschema:"what it costs, which is added to the trip's expenses. Leave out when it is not known"`
-	Currency         string  `json:"currency,omitempty" jsonschema:"the ISO 4217 currency code of amount, such as EUR"`
-	IdeaId           string  `json:"ideaId,omitempty" jsonschema:"the id of the entry of the trip's idea list this plans, from get_trip. Its name, link and notes are used where those are left out here"`
+	Amount           float64  `json:"amount,omitempty" jsonschema:"what it costs, which is added to the trip's expenses. Leave out when it is not known"`
+	Currency         string   `json:"currency,omitempty" jsonschema:"the ISO 4217 currency code of amount, such as EUR"`
+	IdeaId           string   `json:"ideaId,omitempty" jsonschema:"the id of the entry of the trip's idea list this plans, from get_trip. Its name, link and notes are used where those are left out here"`
+	AttachmentIds    []string `json:"attachmentIds,omitempty" jsonschema:"ids of attachments already on this trip to link to the activity"`
 }
 
 type AddActivityOutput struct {
@@ -376,6 +377,13 @@ func planActivity(_ context.Context, c *caller, in AddActivityInput) (AddActivit
 		if place != nil {
 			activity.Set("metadata", map[string]any{"place": place})
 		}
+		if len(in.AttachmentIds) > 0 {
+			validAttachments, err := validateTripAttachments(txApp, trip.Id, in.AttachmentIds)
+			if err != nil {
+				return err
+			}
+			activity.Set("attachmentReferences", validAttachments)
+		}
 		if err := txApp.Save(activity); err != nil {
 			return fmt.Errorf("could not save the activity: %w", err)
 		}
@@ -404,19 +412,400 @@ func activityTimes(in AddActivityInput, trip *core.Record, loc *time.Location) (
 		if end, err = parseLocal("end", in.End); err != nil {
 			return start, end, err
 		}
-		if end.Before(start) {
-			return start, end, errors.New("end must not be before start")
-		}
+	}
+	if err = validateActivityRange(start, end, trip, loc); err != nil {
+		return start, end, err
+	}
+	return start, end, nil
+}
+
+func validateActivityRange(start, end time.Time, trip *core.Record, loc *time.Location) error {
+	if !end.IsZero() && end.Before(start) {
+		return errors.New("end must not be before start")
 	}
 	first, last, ok := tripdates.Days(trip, loc)
 	if !ok || first.IsZero() || last.IsZero() {
-		return start, end, nil
+		return nil
 	}
 	afterTrip := tripdates.Day(last).AddDate(0, 0, 1)
-	if start.Before(tripdates.Day(first)) || !start.Before(afterTrip) || !end.Before(afterTrip) {
-		return start, end, fmt.Errorf("the activity must be within the trip, which is from %s to %s", dayString(first), dayString(last))
+	if start.Before(tripdates.Day(first)) || !start.Before(afterTrip) || (!end.IsZero() && !end.Before(afterTrip)) {
+		return fmt.Errorf("the activity must be within the trip, which is from %s to %s", dayString(first), dayString(last))
 	}
-	return start, end, nil
+	return nil
+}
+
+// ---- update_activity
+
+type UpdateActivityInput struct {
+	TripId           string              `json:"tripId" jsonschema:"the trip id, from list_trips"`
+	ActivityId       string              `json:"activityId" jsonschema:"the id of the activity to update, from get_trip"`
+	Name             Nullable[string]    `json:"name,omitempty" jsonschema:"what the activity is"`
+	Start            Nullable[string]    `json:"start,omitempty" jsonschema:"when it starts, as YYYY-MM-DDTHH:MM in the local time of the place, without a UTC offset"`
+	End              Nullable[string]    `json:"end,omitempty" jsonschema:"when it ends, as YYYY-MM-DDTHH:MM, or null to clear"`
+	Destination      Nullable[string]    `json:"destination,omitempty" jsonschema:"the trip destination it is in, by name, or null to clear"`
+	Address          Nullable[string]    `json:"address,omitempty" jsonschema:"where it is, or null to clear"`
+	Description      Nullable[string]    `json:"description,omitempty" jsonschema:"plain text, or null to clear"`
+	Link             Nullable[string]    `json:"link,omitempty" jsonschema:"a web address, or null to clear"`
+	ConfirmationCode Nullable[string]    `json:"confirmationCode,omitempty" jsonschema:"booking or ticket confirmation code, or null to clear"`
+	Amount           Nullable[float64]   `json:"amount,omitempty" jsonschema:"what it costs (updates the linked expense), or null to clear the cost"`
+	Currency         Nullable[string]    `json:"currency,omitempty" jsonschema:"ISO 4217 currency code of amount, or null to clear the cost"`
+	AttachmentIds    Nullable[[]string]  `json:"attachmentIds,omitempty" jsonschema:"ids of attachments on this trip to link to the activity, or null to clear"`
+}
+
+type UpdateActivityOutput struct {
+	TripId   string   `json:"tripId"`
+	Activity Activity `json:"activity"`
+}
+
+var errActivityNotFound = errors.New("activity not found on this trip")
+
+func updateActivity(_ context.Context, c *caller, in UpdateActivityInput) (UpdateActivityOutput, error) {
+	trip, err := c.writableTrip(in.TripId)
+	if err != nil {
+		return UpdateActivityOutput{}, err
+	}
+
+	var saved Activity
+	err = c.app.RunInTransaction(func(txApp core.App) error {
+		record, err := txApp.FindRecordById("activities", strings.TrimSpace(in.ActivityId))
+		if err != nil || record.GetString("trip") != trip.Id {
+			return errActivityNotFound
+		}
+
+		if in.Name.Set {
+			if in.Name.Null || strings.TrimSpace(in.Name.Value) == "" {
+				return errors.New("name cannot be empty")
+			}
+			record.Set("name", strings.TrimSpace(in.Name.Value))
+		}
+
+		start := record.GetDateTime("startDate").Time()
+		end := record.GetDateTime("endDate").Time()
+		timesChanged := false
+		if in.Start.Set {
+			if in.Start.Null || strings.TrimSpace(in.Start.Value) == "" {
+				return errors.New("start cannot be empty")
+			}
+			parsed, err := parseLocal("start", in.Start.Value)
+			if err != nil {
+				return err
+			}
+			start = parsed
+			record.Set("startDate", start)
+			timesChanged = true
+		}
+		if in.End.Set {
+			if in.End.Null || strings.TrimSpace(in.End.Value) == "" {
+				end = time.Time{}
+				record.Set("endDate", "")
+			} else {
+				parsed, err := parseLocal("end", in.End.Value)
+				if err != nil {
+					return err
+				}
+				end = parsed
+				record.Set("endDate", end)
+			}
+			timesChanged = true
+		}
+		if timesChanged {
+			if err := validateActivityRange(start, end, trip, zone(c.user)); err != nil {
+				return err
+			}
+		}
+
+		if in.Destination.Set {
+			meta := recordMetadata(record)
+			if in.Destination.Null || strings.TrimSpace(in.Destination.Value) == "" {
+				delete(meta, "place")
+			} else {
+				place, err := destinationNamed(trip, in.Destination.Value)
+				if err != nil {
+					return err
+				}
+				meta["place"] = place
+			}
+			record.Set("metadata", meta)
+		}
+
+		if in.Address.Set {
+			if in.Address.Null {
+				record.Set("address", "")
+			} else {
+				record.Set("address", strings.TrimSpace(in.Address.Value))
+			}
+		}
+		if in.Description.Set {
+			if in.Description.Null {
+				record.Set("description", "")
+			} else {
+				record.Set("description", strings.TrimSpace(in.Description.Value))
+			}
+		}
+		if in.ConfirmationCode.Set {
+			if in.ConfirmationCode.Null {
+				record.Set("confirmationCode", "")
+			} else {
+				record.Set("confirmationCode", strings.TrimSpace(in.ConfirmationCode.Value))
+			}
+		}
+		if in.Link.Set {
+			if in.Link.Null {
+				record.Set("link", "")
+			} else {
+				link, err := webAddress(in.Link.Value)
+				if err != nil {
+					return err
+				}
+				record.Set("link", link)
+			}
+		}
+		if in.AttachmentIds.Set {
+			if in.AttachmentIds.Null || len(in.AttachmentIds.Value) == 0 {
+				record.Set("attachmentReferences", []string{})
+			} else {
+				validAttachments, err := validateTripAttachments(txApp, trip.Id, in.AttachmentIds.Value)
+				if err != nil {
+					return err
+				}
+				record.Set("attachmentReferences", validAttachments)
+			}
+		}
+
+		index, err := syncLinkedExpense(
+			txApp, trip.Id, record, in.Amount, in.Currency,
+			"Activity: "+record.GetString("name"), "activities", start,
+		)
+		if err != nil {
+			return err
+		}
+
+		if err := txApp.Save(record); err != nil {
+			return fmt.Errorf("could not save the activity: %w", err)
+		}
+		saved = toActivity(record, index)
+		return nil
+	})
+	if err != nil {
+		return UpdateActivityOutput{}, err
+	}
+	return UpdateActivityOutput{TripId: trip.Id, Activity: saved}, nil
+}
+
+// ---- delete_activity
+
+type DeleteActivityInput struct {
+	TripId     string `json:"tripId" jsonschema:"the trip id, from list_trips"`
+	ActivityId string `json:"activityId" jsonschema:"the id of the activity to delete, from get_trip"`
+}
+
+type DeleteActivityOutput struct {
+	TripId    string `json:"tripId"`
+	DeletedId string `json:"deletedId"`
+}
+
+func deleteActivity(_ context.Context, c *caller, in DeleteActivityInput) (DeleteActivityOutput, error) {
+	trip, err := c.writableTrip(in.TripId)
+	if err != nil {
+		return DeleteActivityOutput{}, err
+	}
+
+	id := strings.TrimSpace(in.ActivityId)
+	err = c.app.RunInTransaction(func(txApp core.App) error {
+		record, err := txApp.FindRecordById("activities", id)
+		if err != nil || record.GetString("trip") != trip.Id {
+			return errActivityNotFound
+		}
+		if err := txApp.Delete(record); err != nil {
+			return fmt.Errorf("could not delete the activity: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return DeleteActivityOutput{}, err
+	}
+	return DeleteActivityOutput{TripId: trip.Id, DeletedId: id}, nil
+}
+
+// ---- update_list_item
+
+type UpdateListItemInput struct {
+	TripId    string           `json:"tripId" jsonschema:"the trip id, from list_trips"`
+	List      string           `json:"list" jsonschema:"todo, packing or idea"`
+	ItemId    string           `json:"itemId" jsonschema:"the id of the list entry, from get_trip"`
+	Name      Nullable[string] `json:"name,omitempty" jsonschema:"the entry name"`
+	Notes     Nullable[string] `json:"notes,omitempty" jsonschema:"todo and idea only: notes, or null to clear"`
+	Link      Nullable[string] `json:"link,omitempty" jsonschema:"idea only: a web address, or null to clear"`
+	Due       Nullable[string] `json:"due,omitempty" jsonschema:"todo only: the day it is due as YYYY-MM-DD, or null to clear"`
+	Quantity  Nullable[int]    `json:"quantity,omitempty" jsonschema:"packing only: how many to pack (1-999), or null to clear"`
+	Traveller Nullable[string] `json:"traveller,omitempty" jsonschema:"todo and packing only: traveller name, or null for everyone"`
+	Done      Nullable[bool]   `json:"done,omitempty" jsonschema:"todo and packing only: true to tick, false to untick"`
+}
+
+type UpdateListItemOutput struct {
+	TripId string   `json:"tripId"`
+	Item   ListItem `json:"item"`
+}
+
+func updateListItem(_ context.Context, c *caller, in UpdateListItemInput) (UpdateListItemOutput, error) {
+	trip, err := c.writableTrip(in.TripId)
+	if err != nil {
+		return UpdateListItemOutput{}, err
+	}
+	kind := strings.ToLower(strings.TrimSpace(in.List))
+	if !slices.Contains(listKinds, kind) {
+		return UpdateListItemOutput{}, fmt.Errorf("list must be one of %s", strings.Join(listKinds, ", "))
+	}
+
+	for _, field := range []struct {
+		name  string
+		given bool
+		lists []string
+	}{
+		{"quantity", in.Quantity.Set, []string{"packing"}},
+		{"traveller", in.Traveller.Set, []string{"todo", "packing"}},
+		{"due", in.Due.Set, []string{"todo"}},
+		{"link", in.Link.Set, []string{"idea"}},
+		{"notes", in.Notes.Set, []string{"todo", "idea"}},
+	} {
+		if field.given && !slices.Contains(field.lists, kind) {
+			return UpdateListItemOutput{}, fmt.Errorf("%s is not used on the %s list, only on: %s", field.name, kind, strings.Join(field.lists, ", "))
+		}
+	}
+	if in.Done.Set {
+		if kind == "idea" {
+			return UpdateListItemOutput{}, errors.New("an idea is not ticked: it is done once it is planned, with add_activity and its ideaId")
+		}
+		if in.Done.Null {
+			return UpdateListItemOutput{}, errors.New("done must be true or false")
+		}
+	}
+
+	names, err := c.travellersOn(trip)
+	if err != nil {
+		return UpdateListItemOutput{}, err
+	}
+
+	var updated ListItem
+	err = c.app.RunInTransaction(func(txApp core.App) error {
+		record, err := txApp.FindRecordById("trip_list_items", strings.TrimSpace(in.ItemId))
+		if err != nil || record.GetString("trip") != trip.Id || record.GetString("kind") != kind {
+			return errItemNotFound
+		}
+
+		if in.Name.Set {
+			if in.Name.Null {
+				return errors.New("name cannot be empty")
+			}
+			name := strings.Join(strings.Fields(in.Name.Value), " ")
+			if name == "" {
+				return errors.New("name cannot be empty")
+			}
+			record.Set("name", name)
+		}
+		if in.Notes.Set {
+			if in.Notes.Null {
+				record.Set("notes", "")
+			} else {
+				record.Set("notes", strings.TrimSpace(in.Notes.Value))
+			}
+		}
+		if in.Link.Set {
+			if in.Link.Null {
+				record.Set("link", "")
+			} else {
+				link, err := webAddress(in.Link.Value)
+				if err != nil {
+					return err
+				}
+				record.Set("link", link)
+			}
+		}
+		if in.Due.Set {
+			if in.Due.Null || strings.TrimSpace(in.Due.Value) == "" {
+				record.Set("due", "")
+			} else {
+				day, err := time.Parse(dateLayout, strings.TrimSpace(in.Due.Value))
+				if err != nil {
+					return fmt.Errorf("due must be YYYY-MM-DD, not %q", in.Due.Value)
+				}
+				record.Set("due", day)
+			}
+		}
+		if in.Quantity.Set {
+			if in.Quantity.Null || in.Quantity.Value == 0 {
+				record.Set("quantity", 0)
+			} else if in.Quantity.Value < 0 || in.Quantity.Value > 999 {
+				return errors.New("quantity must be between 1 and 999")
+			} else {
+				record.Set("quantity", in.Quantity.Value)
+			}
+		}
+		if in.Traveller.Set {
+			if in.Traveller.Null || strings.TrimSpace(in.Traveller.Value) == "" {
+				record.Set("traveller", "")
+			} else {
+				id, err := travellerNamed(in.Traveller.Value, names)
+				if err != nil {
+					return err
+				}
+				record.Set("traveller", id)
+			}
+		}
+		if in.Done.Set {
+			record.Set("done", in.Done.Value)
+		}
+
+		if err := txApp.Save(record); err != nil {
+			return fmt.Errorf("could not save the entry: %w", err)
+		}
+		updated = toListItem(record, names)
+		return nil
+	})
+	if err != nil {
+		return UpdateListItemOutput{}, err
+	}
+	return UpdateListItemOutput{TripId: trip.Id, Item: updated}, nil
+}
+
+// ---- delete_list_item
+
+type DeleteListItemInput struct {
+	TripId string `json:"tripId" jsonschema:"the trip id, from list_trips"`
+	List   string `json:"list" jsonschema:"todo, packing or idea"`
+	ItemId string `json:"itemId" jsonschema:"the id of the list entry to delete, from get_trip"`
+}
+
+type DeleteListItemOutput struct {
+	TripId    string `json:"tripId"`
+	DeletedId string `json:"deletedId"`
+}
+
+func deleteListItem(_ context.Context, c *caller, in DeleteListItemInput) (DeleteListItemOutput, error) {
+	trip, err := c.writableTrip(in.TripId)
+	if err != nil {
+		return DeleteListItemOutput{}, err
+	}
+	kind := strings.ToLower(strings.TrimSpace(in.List))
+	if !slices.Contains(listKinds, kind) {
+		return DeleteListItemOutput{}, fmt.Errorf("list must be one of %s", strings.Join(listKinds, ", "))
+	}
+
+	id := strings.TrimSpace(in.ItemId)
+	err = c.app.RunInTransaction(func(txApp core.App) error {
+		record, err := txApp.FindRecordById("trip_list_items", id)
+		if err != nil || record.GetString("trip") != trip.Id || record.GetString("kind") != kind {
+			return errItemNotFound
+		}
+		if err := txApp.Delete(record); err != nil {
+			return fmt.Errorf("could not delete the entry: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return DeleteListItemOutput{}, err
+	}
+	return DeleteListItemOutput{TripId: trip.Id, DeletedId: id}, nil
 }
 
 // parseLocal reads a local time in the form the tools give them in, which is

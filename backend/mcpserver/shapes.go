@@ -58,6 +58,7 @@ type Transportation struct {
 	DestinationTimezone string         `json:"destinationTimezone,omitempty"`
 	Cost                *Money         `json:"cost,omitempty"`
 	Link                string         `json:"link,omitempty"`
+	AttachmentIds       []string       `json:"attachmentIds,omitempty"`
 	Details             map[string]any `json:"details,omitempty" jsonschema:"extra fields such as provider, flightNumber, reservation, seats or notes"`
 }
 
@@ -73,6 +74,7 @@ type Lodging struct {
 	ConfirmationCode string         `json:"confirmationCode,omitempty"`
 	Cost             *Money         `json:"cost,omitempty"`
 	Link             string         `json:"link,omitempty"`
+	AttachmentIds    []string       `json:"attachmentIds,omitempty"`
 	Details          map[string]any `json:"details,omitempty"`
 }
 
@@ -88,18 +90,20 @@ type Activity struct {
 	ConfirmationCode string         `json:"confirmationCode,omitempty"`
 	Cost             *Money         `json:"cost,omitempty"`
 	Link             string         `json:"link,omitempty"`
+	AttachmentIds    []string       `json:"attachmentIds,omitempty"`
 	Details          map[string]any `json:"details,omitempty"`
 }
 
 // Expense is one expense of a trip.
 type Expense struct {
-	Id         string `json:"id"`
-	Name       string `json:"name"`
-	Cost       *Money `json:"cost,omitempty"`
-	Converted  *Money `json:"converted,omitempty" jsonschema:"the cost in the totals' currency; absent when there is no exchange rate for it"`
-	OccurredOn string `json:"occurredOn,omitempty"`
-	Category   string `json:"category,omitempty"`
-	Notes      string `json:"notes,omitempty"`
+	Id            string   `json:"id"`
+	Name          string   `json:"name"`
+	Cost          *Money   `json:"cost,omitempty"`
+	Converted     *Money   `json:"converted,omitempty" jsonschema:"the cost in the totals' currency; absent when there is no exchange rate for it"`
+	OccurredOn    string   `json:"occurredOn,omitempty"`
+	Category      string   `json:"category,omitempty"`
+	Notes         string   `json:"notes,omitempty"`
+	AttachmentIds []string `json:"attachmentIds,omitempty"`
 }
 
 // CurrencyTotal is the sum of a trip's expenses in one currency.
@@ -224,6 +228,14 @@ func linkedCost(record *core.Record, index map[string]*core.Record) *Money {
 	return costOf(record)
 }
 
+func attachmentIdsOf(r *core.Record) []string {
+	ids := r.GetStringSlice("attachmentReferences")
+	if len(ids) == 0 {
+		return nil
+	}
+	return ids
+}
+
 func toTransportation(r *core.Record, index map[string]*core.Record) Transportation {
 	return Transportation{
 		Id:                  r.Id,
@@ -236,6 +248,7 @@ func toTransportation(r *core.Record, index map[string]*core.Record) Transportat
 		DestinationTimezone: r.GetString("arrivalTimezone"),
 		Cost:                linkedCost(r, index),
 		Link:                r.GetString("link"),
+		AttachmentIds:       attachmentIdsOf(r),
 		Details:             details(r),
 	}
 }
@@ -252,6 +265,7 @@ func toLodging(r *core.Record, index map[string]*core.Record) Lodging {
 		ConfirmationCode: r.GetString("confirmationCode"),
 		Cost:             linkedCost(r, index),
 		Link:             r.GetString("link"),
+		AttachmentIds:    attachmentIdsOf(r),
 		Details:          details(r),
 	}
 }
@@ -268,6 +282,7 @@ func toActivity(r *core.Record, index map[string]*core.Record) Activity {
 		ConfirmationCode: r.GetString("confirmationCode"),
 		Cost:             linkedCost(r, index),
 		Link:             r.GetString("link"),
+		AttachmentIds:    attachmentIdsOf(r),
 		Details:          details(r),
 	}
 }
@@ -280,13 +295,14 @@ func toExpense(r *core.Record, summary *expenses.Summary) Expense {
 		}
 	}
 	return Expense{
-		Id:         r.Id,
-		Name:       r.GetString("name"),
-		Cost:       costOf(r),
-		Converted:  converted,
-		OccurredOn: localDate(r.GetDateTime("occurredOn")),
-		Category:   r.GetString("category"),
-		Notes:      plainText(r.GetString("notes")),
+		Id:            r.Id,
+		Name:          r.GetString("name"),
+		Cost:          costOf(r),
+		Converted:     converted,
+		OccurredOn:    localDate(r.GetDateTime("occurredOn")),
+		Category:      r.GetString("category"),
+		Notes:         plainText(r.GetString("notes")),
+		AttachmentIds: attachmentIdsOf(r),
 	}
 }
 

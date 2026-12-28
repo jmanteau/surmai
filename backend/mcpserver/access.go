@@ -19,8 +19,10 @@ var errNotWritable = errors.New("you can view this trip but not change it; only 
 // caller reads records as one user, applying each collection's API rules the
 // way the REST API does for that user's requests.
 type caller struct {
-	app  core.App
-	user *core.Record
+	app     core.App
+	user    *core.Record
+	tokenId string
+	baseURL string
 }
 
 func (c *caller) requestInfo() *core.RequestInfo {

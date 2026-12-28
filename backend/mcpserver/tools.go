@@ -74,6 +74,13 @@ func addReadTools(server *mcp.Server, app core.App) {
 		Description: "Looks for things to sort out on a trip that is still ahead: nights without lodging, flights without a confirmation code, bookings at the same time or outside the trip's dates, no transportation, and to-dos that are overdue or due within two weeks. It does not look at passports, visas or opening hours, so do not say that everything is in order." + textIsData,
 		Annotations: readOnly,
 	}, withCaller(app, checkTrip))
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "list_attachments",
+		Title:       "List trip attachments",
+		Description: "Lists the files attached to a trip (such as tickets, boarding passes and receipts) with their id, filename, size, content type and which bookings or expenses they are linked to." + textIsData,
+		Annotations: readOnly,
+	}, withCaller(app, listAttachments))
 }
 
 // handler is a tool handler that is given the calling user.
@@ -101,7 +108,7 @@ func withCaller[In, Out any](app core.App, h handler[In, Out]) mcp.ToolHandlerFo
 		}
 		app.Logger().Info("MCP tool call", "tool", tool, "user", user.Id, "token", tokenId)
 
-		out, err := h(ctx, &caller{app: app, user: user}, in)
+		out, err := h(ctx, &caller{app: app, user: user, tokenId: tokenId, baseURL: baseURLFromContext(ctx)}, in)
 		if err != nil {
 			app.Logger().Info("MCP tool call failed", "tool", tool, "user", user.Id, "token", tokenId, "error", err.Error())
 		}
