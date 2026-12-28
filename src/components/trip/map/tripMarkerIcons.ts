@@ -28,11 +28,15 @@ export const iconForEntry = (entry: Pick<TripMapEntry, 'entryType' | 'kind'>): I
   return IconActivity;
 };
 
-export const markerIconFor = (entry: Pick<TripMapEntry, 'entryType' | 'kind' | 'name'> & { role: TripMapRole }) =>
+export const markerIconFor = (
+  entry: Pick<TripMapEntry, 'entryType' | 'kind' | 'name'> & { role: TripMapRole },
+  options?: { order?: number; color?: string }
+) =>
   buildMarkerIcon({
     key: `${entry.entryType}-${entry.kind}`,
     icon: iconForEntry(entry),
-    color: entry.role === 'destination' ? DESTINATION_COLOR : ENTRY_COLORS[entry.entryType],
+    color: options?.color || (entry.role === 'destination' ? DESTINATION_COLOR : ENTRY_COLORS[entry.entryType]),
     className: `surmai-map-marker-${entry.entryType} surmai-map-marker-${entry.role}`,
     title: entry.name,
+    label: options?.order !== undefined ? String(options.order) : undefined,
   });

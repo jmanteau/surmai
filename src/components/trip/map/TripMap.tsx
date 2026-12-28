@@ -17,6 +17,7 @@ import { MyLocationMarker } from '@src/components/trip/map/MyLocationMarker.tsx'
 import { StopMarkers, TripEntryLayers } from '@src/components/trip/map/TripEntryLayers.tsx';
 import classes from '@src/components/trip/map/TripMap.module.css';
 import { TripMapCamera } from '@src/components/trip/map/TripMapCamera.tsx';
+import { buildTripMapDays } from '@src/components/trip/map/tripMapDays.ts';
 import { TripMapPanel } from '@src/components/trip/map/TripMapPanel.tsx';
 import { buildRoute, buildTripStops } from '@src/components/trip/map/tripStops.ts';
 import { useMyLocation } from '@src/components/trip/map/useMyLocation.ts';
@@ -49,15 +50,18 @@ export const TripMap = ({ trip, tripTravellers }: { trip: Trip; tripTravellers?:
 
   const stops = useMemo(() => buildTripStops(trip.destinations, mapData.markers), [trip.destinations, mapData]);
   const route = useMemo(() => buildRoute(stops, mapData.markers), [stops, mapData]);
+  const dayPlan = useMemo(() => buildTripMapDays(trip, mapData.markers), [trip, mapData.markers]);
 
   // What is open is part of the address, so that links lead to it and it survives a reload
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const wanted = params.get('stop');
+  const wantedDay = params.get('day');
   const placed = stops.filter((stop) => stop.position);
   // A trip to one place without a way there is all in that place
   const only = !wanted && !loading && placed.length === 1 && mapData.routes.length === 0 ? placed[0] : undefined;
   const open = placed.find((stop) => String(stop.number) === wanted) || only;
+  const selectedDay = wantedDay ? dayPlan.days.find((day) => day.date === wantedDay) : undefined;
 
   const explorer = useExplorerState(trip, (canExplore && open?.destination) || null, open?.stay?.from);
 
@@ -87,12 +91,30 @@ export const TripMap = ({ trip, tripTravellers }: { trip: Trip; tripTravellers?:
     navigate({ search: `?stop=${stop ? stop.number : WHOLE_TRIP}`, hash: 'map' }, { replace: true });
   };
 
+  const selectDay = (date?: string) => {
+    setPickedEntry(null);
+    const next = new URLSearchParams(params);
+    if (date) {
+      next.set('day', date);
+    } else {
+      next.delete('day');
+    }
+    const search = next.toString();
+    navigate({ search: search ? `?${search}` : '', hash: 'map' }, { replace: true });
+  };
+
   const points = useMemo(
     () => [
       ...mapData.markers.map((marker) => marker.position),
       ...stops.flatMap((stop) => (stop.position ? [stop.position] : [])),
     ],
     [mapData, stops]
+  );
+
+  const cameraPoints = useMemo(
+    () =>
+      selectedDay && selectedDay.markers.length > 0 ? selectedDay.markers.map((item) => item.marker.position) : points,
+    [selectedDay, points]
   );
 
   const [fullScreen, setFullScreen] = useState(false);
@@ -173,16 +195,23 @@ export const TripMap = ({ trip, tripTravellers }: { trip: Trip; tripTravellers?:
         <SurmaiTileLayer />
         <ZoomControl position="bottomright" />
         <TripMapCamera
-          center={open?.position}
-          points={points}
+          center={selectedDay ? undefined : open?.position}
+          points={cameraPoints}
           target={pickedPlace || pickedEntry}
           here={me.target}
           searched={explorer.area}
           onMoved={explorer.onViewMoved}
         />
-        <TripEntryLayers tripId={trip.id} data={mapData} stops={stops} picked={pickedEntry} />
+        <TripEntryLayers
+          tripId={trip.id}
+          data={mapData}
+          stops={stops}
+          dayPlan={dayPlan}
+          selectedDay={selectedDay}
+          picked={pickedEntry}
+        />
         {me.location && <MyLocationMarker location={me.location} />}
-        <StopMarkers stops={stops} open={open} onOpen={openStop} />
+        {!selectedDay && <StopMarkers stops={stops} open={open} onOpen={openStop} />}
         <POIMarkers
           // What is in the trip has its own pin there
           places={explorer.places.filter((place) => !explorer.plannedAs.has(place.id))}
@@ -202,12 +231,15 @@ export const TripMap = ({ trip, tripTravellers }: { trip: Trip; tripTravellers?:
         tripId={trip.id}
         stops={stops}
         route={route}
+        dayPlan={dayPlan}
+        selectedDay={selectedDay}
         unplaced={mapData.unplaced}
         empty={!loading && mapData.markers.length === 0 && mapData.unplaced.length === 0}
         open={open}
         explorer={canExplore ? explorer : undefined}
         pickedEntry={pickedEntry?.key}
         onOpen={openStop}
+        onSelectDay={selectDay}
         onPickEntry={({ key }) => {
           const marker = mapData.markers.find((m) => m.key === key);
           if (marker) {
